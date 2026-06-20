@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="theme-color" content="#1f6fb2">
+<title>4-20mA 変換式作成</title>
+<style>
+  :root{
+    --accent:#1f6fb2; --accent-d:#16557f; --bg:#f4f6f8; --card:#ffffff;
+    --line:#dfe4ea; --text:#1c2530; --muted:#6b7785; --curve:#1f6fb2; --pt:#e3442f;
+    --ok:#1f9d57;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{--bg:#11161c;--card:#1b232c;--line:#2c3742;--text:#e8edf2;--muted:#9aa6b2;}
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic UI",sans-serif;
+    background:var(--bg); color:var(--text); line-height:1.5;
+    -webkit-text-size-adjust:100%;
+  }
+  header{
+    background:var(--accent); color:#fff; padding:14px 16px; position:sticky; top:0; z-index:10;
+  }
+  header h1{margin:0; font-size:18px; font-weight:700}
+  header p{margin:2px 0 0; font-size:12px; opacity:.85}
+  .tabs{display:flex; background:var(--accent-d)}
+  .tabs button{
+    flex:1; border:0; background:transparent; color:#cfe2f0; font-size:15px; font-weight:600;
+    padding:12px 4px; cursor:pointer; border-bottom:3px solid transparent;
+  }
+  .tabs button.active{color:#fff; border-bottom-color:#fff; background:rgba(255,255,255,.08)}
+  main{max-width:560px; margin:0 auto; padding:14px}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:14px}
+  .card h2{margin:0 0 10px; font-size:14px; color:var(--muted); font-weight:700; letter-spacing:.02em}
+  .row{display:flex; align-items:center; gap:8px; margin:8px 0}
+  .row label{flex:0 0 130px; font-size:14px}
+  input[type=text]{
+    flex:1; min-width:0; font-size:18px; font-variant-numeric:tabular-nums;
+    padding:10px 12px; border:1px solid var(--line); border-radius:10px;
+    background:var(--bg); color:var(--text); text-align:right; -webkit-appearance:none;
+  }
+  input:focus{outline:none; border-color:var(--accent)}
+  .unit{flex:0 0 34px; color:var(--muted); font-size:14px}
+  .pts-row{display:flex; align-items:center; gap:6px; margin:6px 0}
+  .pts-row input{font-size:16px}
+  .pts-row .arrow{color:var(--muted); flex:0 0 auto}
+  .pts-row .del{flex:0 0 auto; border:0; background:transparent; color:var(--pt); font-size:20px; cursor:pointer; padding:0 4px}
+  button.add{
+    margin-top:6px; border:1px dashed var(--accent); background:transparent; color:var(--accent);
+    border-radius:10px; padding:9px; width:100%; font-size:14px; font-weight:600; cursor:pointer;
+  }
+  .result{font-variant-numeric:tabular-nums}
+  .result .kv{display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--line)}
+  .result .kv:last-of-type{border-bottom:0}
+  .result .kv .k{color:var(--muted)}
+  .result .kv .v{font-size:20px; font-weight:700; font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .formula{
+    margin-top:10px; padding:10px 12px; background:var(--bg); border-radius:10px;
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:14px; word-break:break-all;
+  }
+  .copy{margin-top:10px; border:1px solid var(--line); background:var(--bg); color:var(--text);
+    border-radius:10px; padding:9px 12px; font-size:14px; cursor:pointer; display:inline-flex; gap:6px; align-items:center}
+  .copy.copied{border-color:var(--ok); color:var(--ok)}
+  .msg{color:var(--muted); font-size:14px; padding:6px 0}
+  .err{color:var(--pt)}
+  .seg{display:flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; margin:6px 0}
+  .seg button{flex:1; border:0; background:var(--card); color:var(--text); padding:9px; font-size:14px; cursor:pointer}
+  .seg button.active{background:var(--accent); color:#fff}
+  svg{width:100%; height:auto; display:block}
+  .axis{stroke:var(--line); stroke-width:1}
+  .gridline{stroke:var(--line); stroke-width:1; stroke-dasharray:3 3; opacity:.6}
+  .tick{fill:var(--muted); font-size:10px}
+  footer{text-align:center; color:var(--muted); font-size:11px; padding:8px 0 24px}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>4-20mA 変換式作成</h1>
+  <p>現場で変換式の係数をすばやく算出</p>
+</header>
+<div class="tabs">
+  <button id="tab-lin" class="active" onclick="switchTab('lin')">1次式</button>
+  <button id="tab-quad" onclick="switchTab('quad')">2次式</button>
+</div>
+
+<main>
+  <!-- ===== 機能1: 1次式 ===== -->
+  <section id="panel-lin">
+    <div class="card">
+      <h2>電流レンジ</h2>
+      <div class="row"><label>下限</label><input type="text" inputmode="decimal" id="lin-mlo" value="4"><span class="unit">mA</span></div>
+      <div class="row"><label>上限</label><input type="text" inputmode="decimal" id="lin-mhi" value="20"><span class="unit">mA</span></div>
+    </div>
+    <div class="card">
+      <h2>対応する物理量</h2>
+      <div class="row"><label id="lin-lab-lo">4mA のとき</label><input type="text" inputmode="decimal" id="lin-vlo" placeholder="例 0"></div>
+      <div class="row"><label id="lin-lab-hi">20mA のとき</label><input type="text" inputmode="decimal" id="lin-vhi" placeholder="例 100"></div>
+    </div>
+    <div class="card" id="lin-result-card">
+      <h2>結果</h2>
+      <div id="lin-result"><div class="msg">上下限の値を入力してください。</div></div>
+    </div>
+    <div class="card hidden" id="lin-chart-card">
+      <h2>グラフ</h2>
+      <div id="lin-chart"></div>
+    </div>
+    <div class="card hidden" id="lin-check-card">
+      <h2>確認（逆引き）</h2>
+      <div class="row"><label>mA を入力</label><input type="text" inputmode="decimal" id="lin-check"><span class="unit">mA</span></div>
+      <div class="row" style="justify-content:space-between"><span>→ level</span><span class="v" id="lin-check-out" style="font-size:20px;font-weight:700;font-family:ui-monospace,monospace">—</span></div>
+    </div>
+  </section>
+
+  <!-- ===== 機能2: 2次式 ===== -->
+  <section id="panel-quad" class="hidden">
+    <div class="card">
+      <h2>距離レンジ設定（距離 ⇔ 電流）</h2>
+      <div class="row"><label>距離 下限</label><input type="text" inputmode="decimal" id="q-dmin" value="0"><span class="unit">cm</span></div>
+      <div class="row"><label>距離 上限</label><input type="text" inputmode="decimal" id="q-dmax" value="100"><span class="unit">cm</span></div>
+      <div class="row"><label>電流 下限</label><input type="text" inputmode="decimal" id="q-mlo" value="4"><span class="unit">mA</span></div>
+      <div class="row"><label>電流 上限</label><input type="text" inputmode="decimal" id="q-mhi" value="20"><span class="unit">mA</span></div>
+    </div>
+    <div class="card">
+      <h2>測定点（3点以上）</h2>
+      <div id="q-points"></div>
+      <button class="add" onclick="addPoint()">＋ 行を追加</button>
+    </div>
+    <div class="card">
+      <h2>結果</h2>
+      <div id="q-result"><div class="msg">測定点を3点以上入力してください。</div></div>
+    </div>
+    <div class="card hidden" id="q-chart-card">
+      <h2>グラフ</h2>
+      <div id="q-chart"></div>
+    </div>
+    <div class="card hidden" id="q-check-card">
+      <h2>確認（逆引き）</h2>
+      <div class="seg">
+        <button id="q-seg-d" class="active" onclick="setCheckMode(true)">距離(cm)</button>
+        <button id="q-seg-m" onclick="setCheckMode(false)">電流(mA)</button>
+      </div>
+      <div class="row"><label id="q-check-lab">距離を入力</label><input type="text" inputmode="decimal" id="q-check"><span class="unit" id="q-check-unit">cm</span></div>
+      <div class="row" style="justify-content:space-between"><span>→ level</span><span class="v" id="q-check-out" style="font-size:20px;font-weight:700;font-family:ui-monospace,monospace">—</span></div>
+    </div>
+  </section>
+  <footer>4-20mA 変換式作成アプリ · オフライン動作</footer>
+</main>
+
+<script>
+/* ============ 計算ロジック（Swift版と同一アルゴリズム） ============ */
+function num(id){ const v = parseFloat(document.getElementById(id).value); return Number.isFinite(v)?v:null; }
+function fmt(x, d=5){ if(!Number.isFinite(x)) return "—"; return Number(x.toPrecision(d)).toString(); }
+
+function linearCoefficients(vLow, vHigh, mLow, mHigh){
+  const span = mHigh - mLow;
+  if(Math.abs(span) < 1e-9) throw new Error("電流レンジ幅が0です。");
+  const a = (vHigh - vLow) / span;
+  const b = vLow - a * mLow;
+  return {a, b};
+}
+function distanceToMA(d, dMin, dMax, mLow, mHigh){
+  return mLow + (mHigh - mLow) * (d - dMin) / (dMax - dMin);
+}
+function solve3x3(A, b){
+  const m=[[...A[0],b[0]],[...A[1],b[1]],[...A[2],b[2]]];
+  for(let col=0; col<3; col++){
+    let piv=col;
+    for(let r=col+1;r<3;r++) if(Math.abs(m[r][col])>Math.abs(m[piv][col])) piv=r;
+    if(Math.abs(m[piv][col])<1e-12) throw new Error("係数を一意に決定できません。");
+    [m[col],m[piv]]=[m[piv],m[col]];
+    for(let r=0;r<3;r++) if(r!==col){ const f=m[r][col]/m[col][col]; for(let k=col;k<4;k++) m[r][k]-=f*m[col][k]; }
+  }
+  return [m[0][3]/m[0][0], m[1][3]/m[1][1], m[2][3]/m[2][2]];
+}
+function quadraticLeastSquares(points){
+  if(points.length<3) throw new Error("測定点が不足しています（3点以上）。");
+  let s=[0,0,0,0,0], t=[0,0,0];
+  for(const p of points){ const x=p.mA, x2=x*x;
+    s[0]+=1; s[1]+=x; s[2]+=x2; s[3]+=x2*x; s[4]+=x2*x2;
+    t[0]+=x2*p.level; t[1]+=x*p.level; t[2]+=p.level; }
+  const AtA=[[s[4],s[3],s[2]],[s[3],s[2],s[1]],[s[2],s[1],s[0]]];
+  const [a,b,c]=solve3x3(AtA,t);
+  const mean = points.reduce((q,p)=>q+p.level,0)/points.length;
+  let sr=0, st=0;
+  for(const p of points){ const pred=a*p.mA*p.mA+b*p.mA+c; sr+=(p.level-pred)**2; st+=(p.level-mean)**2; }
+  const r2 = st>1e-12 ? 1-sr/st : 1;
+  return {a,b,c,r2};
+}
+
+/* ============ SVGグラフ ============ */
+function renderChart(elId, xLow, xHigh, curveFn, points, xLabel, yLabel){
+  const W=520, H=300, mL=46, mR=14, mT=12, mB=34;
+  const lo=Math.min(xLow,xHigh), hi=Math.max(xLow,xHigh);
+  if(!(hi>lo)){ document.getElementById(elId).innerHTML=""; return; }
+  // sample curve
+  const N=80, cur=[];
+  for(let i=0;i<=N;i++){ const x=lo+(hi-lo)*i/N; cur.push([x, curveFn(x)]); }
+  let ys = cur.map(p=>p[1]).concat(points.map(p=>p.y)).filter(Number.isFinite);
+  let yMin=Math.min(...ys), yMax=Math.max(...ys);
+  if(yMin===yMax){ yMin-=1; yMax+=1; }
+  const pad=(yMax-yMin)*0.08; yMin-=pad; yMax+=pad;
+  const sx=x=>mL+(x-lo)/(hi-lo)*(W-mL-mR);
+  const sy=y=>H-mB-(y-yMin)/(yMax-yMin)*(H-mT-mB);
+  const path=cur.map((p,i)=>(i?"L":"M")+sx(p[0]).toFixed(1)+" "+sy(p[1]).toFixed(1)).join(" ");
+  // ticks
+  let xt="", yt="";
+  for(let i=0;i<=4;i++){ const xv=lo+(hi-lo)*i/4;
+    xt+=`<line class="gridline" x1="${sx(xv)}" y1="${mT}" x2="${sx(xv)}" y2="${H-mB}"/>`+
+        `<text class="tick" x="${sx(xv)}" y="${H-mB+16}" text-anchor="middle">${fmt(xv,3)}</text>`; }
+  for(let i=0;i<=4;i++){ const yv=yMin+(yMax-yMin)*i/4;
+    yt+=`<line class="gridline" x1="${mL}" y1="${sy(yv)}" x2="${W-mR}" y2="${sy(yv)}"/>`+
+        `<text class="tick" x="${mL-6}" y="${sy(yv)+3}" text-anchor="end">${fmt(yv,3)}</text>`; }
+  const dots=points.filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y))
+    .map(p=>`<circle cx="${sx(p.x).toFixed(1)}" cy="${sy(p.y).toFixed(1)}" r="4.5" fill="var(--pt)" stroke="#fff" stroke-width="1.2"/>`).join("");
+  const svg=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="グラフ">
+    ${yt}${xt}
+    <line class="axis" x1="${mL}" y1="${mT}" x2="${mL}" y2="${H-mB}"/>
+    <line class="axis" x1="${mL}" y1="${H-mB}" x2="${W-mR}" y2="${H-mB}"/>
+    <path d="${path}" fill="none" stroke="var(--curve)" stroke-width="2.4"/>
+    ${dots}
+    <text class="tick" x="${(W+mL)/2}" y="${H-2}" text-anchor="middle">${xLabel}</text>
+    <text class="tick" x="12" y="${(H-mB+mT)/2}" text-anchor="middle" transform="rotate(-90 12 ${(H-mB+mT)/2})">${yLabel}</text>
+  </svg>`;
+  document.getElementById(elId).innerHTML=svg;
+}
+
+/* ============ コピー ============ */
+function copyText(text, btn){
+  navigator.clipboard?.writeText(text).then(()=>{
+    const o=btn.textContent; btn.textContent="✓ コピーしました"; btn.classList.add("copied");
+    setTimeout(()=>{btn.textContent=o; btn.classList.remove("copied");},1400);
+  }).catch(()=>{});
+}
+
+/* ============ タブ ============ */
+function switchTab(t){
+  document.getElementById('panel-lin').classList.toggle('hidden', t!=='lin');
+  document.getElementById('panel-quad').classList.toggle('hidden', t!=='quad');
+  document.getElementById('tab-lin').classList.toggle('active', t==='lin');
+  document.getElementById('tab-quad').classList.toggle('active', t==='quad');
+}
+
+/* ============ 機能1 ============ */
+function recalcLinear(){
+  const mLo=num('lin-mlo'), mHi=num('lin-mhi'), vLo=num('lin-vlo'), vHi=num('lin-vhi');
+  document.getElementById('lin-lab-lo').textContent=(mLo??'下限')+"mA のとき";
+  document.getElementById('lin-lab-hi').textContent=(mHi??'上限')+"mA のとき";
+  const res=document.getElementById('lin-result');
+  const chartCard=document.getElementById('lin-chart-card');
+  const checkCard=document.getElementById('lin-check-card');
+  if(mLo===null||mHi===null||vLo===null||vHi===null){
+    res.innerHTML='<div class="msg">上下限の値を入力してください。</div>';
+    chartCard.classList.add('hidden'); checkCard.classList.add('hidden'); return;
+  }
+  try{
+    const {a,b}=linearCoefficients(vLo,vHi,mLo,mHi);
+    const sign=b>=0?"+":"−";
+    const formula=`level = ${fmt(a)}·mA ${sign} ${fmt(Math.abs(b))}`;
+    res.innerHTML=
+      `<div class="result">
+        <div class="kv"><span class="k">a（傾き）</span><span class="v">${fmt(a)}</span></div>
+        <div class="kv"><span class="k">b（切片）</span><span class="v">${fmt(b)}</span></div>
+        <div class="formula">${formula}</div>
+        <button class="copy" onclick="copyText('${formula}',this)">📋 式をコピー</button>
+      </div>`;
+    renderChart('lin-chart', mLo, mHi, x=>a*x+b, [{x:mLo,y:vLo},{x:mHi,y:vHi}], 'mA', 'level');
+    chartCard.classList.remove('hidden'); checkCard.classList.remove('hidden');
+    window._lin={a,b};
+    recalcLinearCheck();
+  }catch(e){
+    res.innerHTML=`<div class="msg err">${e.message}</div>`;
+    chartCard.classList.add('hidden'); checkCard.classList.add('hidden');
+  }
+}
+function recalcLinearCheck(){
+  const out=document.getElementById('lin-check-out'); const mA=num('lin-check');
+  if(window._lin && mA!==null) out.textContent=fmt(window._lin.a*mA+window._lin.b,4);
+  else out.textContent="—";
+}
+
+/* ============ 機能2 ============ */
+let qPoints=[{d:"",l:""},{d:"",l:""},{d:"",l:""}];
+let qCheckIsDistance=true;
+function renderPointRows(){
+  const c=document.getElementById('q-points'); c.innerHTML="";
+  qPoints.forEach((p,i)=>{
+    const row=document.createElement('div'); row.className="pts-row";
+    row.innerHTML=
+      `<input type="text" inputmode="decimal" placeholder="距離cm" value="${p.d}" oninput="updPoint(${i},'d',this.value)">
+       <span class="arrow">→</span>
+       <input type="text" inputmode="decimal" placeholder="レベル" value="${p.l}" oninput="updPoint(${i},'l',this.value)">
+       <button class="del" onclick="delPoint(${i})" title="削除">×</button>`;
+    c.appendChild(row);
+  });
+}
+function updPoint(i,key,val){ qPoints[i][key]=val; recalcQuad(); }
+function addPoint(){ qPoints.push({d:"",l:""}); renderPointRows(); recalcQuad(); }
+function delPoint(i){ if(qPoints.length<=1) return; qPoints.splice(i,1); renderPointRows(); recalcQuad(); }
+
+function getRange(){
+  return {dMin:num('q-dmin'), dMax:num('q-dmax'), mLo:num('q-mlo'), mHi:num('q-mhi')};
+}
+function recalcQuad(){
+  const r=getRange();
+  const res=document.getElementById('q-result');
+  const chartCard=document.getElementById('q-chart-card');
+  const checkCard=document.getElementById('q-check-card');
+  const valid = (r.dMin!==null&&r.dMax!==null&&r.mLo!==null&&r.mHi!==null
+                 && Math.abs(r.dMax-r.dMin)>1e-9 && Math.abs(r.mHi-r.mLo)>1e-9);
+  let pts=[];
+  if(valid){
+    for(const p of qPoints){
+      const d=parseFloat(p.d), l=parseFloat(p.l);
+      if(Number.isFinite(d)&&Number.isFinite(l)) pts.push({mA:distanceToMA(d,r.dMin,r.dMax,r.mLo,r.mHi), level:l});
+    }
+  }
+  if(!valid){
+    res.innerHTML='<div class="msg err">距離レンジ設定を確認してください。</div>';
+    chartCard.classList.add('hidden'); checkCard.classList.add('hidden'); return;
+  }
+  if(pts.length<3){
+    res.innerHTML=`<div class="msg">測定点を3点以上入力してください（現在 ${pts.length} 点）。</div>`;
+    chartCard.classList.add('hidden'); checkCard.classList.add('hidden'); return;
+  }
+  try{
+    const {a,b,c,r2}=quadraticLeastSquares(pts);
+    const bs=b>=0?"+":"−", cs=c>=0?"+":"−";
+    const formula=`level = ${fmt(a)}·mA² ${bs} ${fmt(Math.abs(b))}·mA ${cs} ${fmt(Math.abs(c))}`;
+    res.innerHTML=
+      `<div class="result">
+        <div class="kv"><span class="k">a</span><span class="v">${fmt(a)}</span></div>
+        <div class="kv"><span class="k">b</span><span class="v">${fmt(b)}</span></div>
+        <div class="kv"><span class="k">c</span><span class="v">${fmt(c)}</span></div>
+        <div class="kv"><span class="k">R²</span><span class="v">${r2.toFixed(4)}</span></div>
+        <div class="formula">${formula}</div>
+        <button class="copy" onclick="copyText('${formula}',this)">📋 式をコピー</button>
+        <div class="msg">有効点数: ${pts.length}</div>
+      </div>`;
+    renderChart('q-chart', r.mLo, r.mHi, x=>a*x*x+b*x+c, pts.map(p=>({x:p.mA,y:p.level})), 'mA', 'level');
+    chartCard.classList.remove('hidden'); checkCard.classList.remove('hidden');
+    window._quad={a,b,c};
+    recalcQuadCheck();
+  }catch(e){
+    res.innerHTML=`<div class="msg err">${e.message}</div>`;
+    chartCard.classList.add('hidden'); checkCard.classList.add('hidden');
+  }
+}
+function setCheckMode(isDist){
+  qCheckIsDistance=isDist;
+  document.getElementById('q-seg-d').classList.toggle('active', isDist);
+  document.getElementById('q-seg-m').classList.toggle('active', !isDist);
+  document.getElementById('q-check-lab').textContent=isDist?"距離を入力":"mA を入力";
+  document.getElementById('q-check-unit').textContent=isDist?"cm":"mA";
+  recalcQuadCheck();
+}
+function recalcQuadCheck(){
+  const out=document.getElementById('q-check-out'); const v=num('q-check');
+  if(!window._quad || v===null){ out.textContent="—"; return; }
+  const r=getRange();
+  const mA = qCheckIsDistance ? distanceToMA(v,r.dMin,r.dMax,r.mLo,r.mHi) : v;
+  const {a,b,c}=window._quad;
+  out.textContent=fmt(a*mA*mA+b*mA+c,4);
+}
+
+/* ============ 配線 ============ */
+['lin-mlo','lin-mhi','lin-vlo','lin-vhi'].forEach(id=>document.getElementById(id).addEventListener('input',recalcLinear));
+document.getElementById('lin-check').addEventListener('input',recalcLinearCheck);
+['q-dmin','q-dmax','q-mlo','q-mhi'].forEach(id=>document.getElementById(id).addEventListener('input',recalcQuad));
+document.getElementById('q-check').addEventListener('input',recalcQuadCheck);
+renderPointRows();
+recalcLinear();
+recalcQuad();
+</script>
+</body>
+</html>
